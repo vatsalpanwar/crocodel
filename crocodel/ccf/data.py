@@ -4,7 +4,7 @@ import yaml
 # from . import stellcorrection_utils as stc
 # from . import cross_correlation_utils as crocut
 import sys
-sys.path.append('/rds/projects/p/piettaaa-exo-mapping/code/crocodel/')
+# sys.path.append('/rds/projects/p/piettaaa-exo-mapping/code/crocodel/')
 from crocodel.ccf import stellcorrection_utils as stc
 from crocodel.ccf import cross_correlation_utils as crocut
 from crocodel.ccf import astro_utils as aut
@@ -170,7 +170,7 @@ class Data:
         return pre_pca_mask
         
           
-    def pca_per_order_fast(self, inst = None, date = None, order_ind = None):
+    def pca_per_order_fast(self, inst = None, date = None, order_ind = None, div_by_oot = False, in_transit_phase_range = None):
         """Perform PCA on a datacube for a single order from a single date.
         
         :param inst: Instrument name.
@@ -207,7 +207,47 @@ class Data:
         
         # Extract the datacube for this order.
         datacube = spdatacubes_dd['spdatacube'][order_ind, :, :]
-        
+        phases = spdatacubes_dd['phases']
+        ### Check if div by oot, if yes then do: 
+        print(div_by_oot)
+        if div_by_oot:
+            print("in_transit_phases_range", in_transit_phase_range)
+            oot_spec_all = []
+            for ip in range(len(phases)):
+                if phases[ip] < in_transit_phase_range[0] or phases[ip] > in_transit_phase_range[1]:
+                    print(1)
+                    oot_spec_all.append(datacube[ip,:])
+            oot_spec_all = np.array(oot_spec_all)
+            oot_spec_med = np.median(oot_spec_all, axis = 0)
+            for ip in range(len(phases)):
+                datacube[ip,:] = datacube[ip,:]/oot_spec_med
+
+            fig, axx = plt.subplots(2, 1, figsize=(12, 5*2))
+            plt.subplots_adjust(hspace=0.8)
+            
+            ## First plot the original datacube 
+            hnd1 = stc.subplot_datacube(axis=axx[0], datacube = spdatacubes_dd['spdatacube'][order_ind, :, :], 
+                                        phases=phases, 
+                            wavsoln= data_wavsoln,
+                            title='Original \n Date: ' + date + 'Detector: ' + str(ind), 
+                            setxlabel=True,
+                        vminvmax=None)
+            
+            fig.colorbar(hnd1, ax=axx[0])
+            ## Plot the detrended datacube  
+            hnd2 = stc.subplot_datacube(axis=axx[1], datacube = datacube, 
+                                        phases=phases, 
+                            wavsoln= data_wavsoln,
+                            title='Div by OOT \n Date: ' + date + 'Detector: ' + str(ind), 
+                            setxlabel=True,
+                        vminvmax=None)
+            
+            fig.colorbar(hnd2, ax=axx[1])
+            savedir = '/rds/projects/p/piettaaa-exo-mapping/wasp39b_SO/results/KpVsys_maps_fixed_params/CRIRES_PLUS_WASP-39b_excalibuhr_skip-ord-0-1-26_REFINE_WLEN_TEST_H2O-CO-SO-CH4_DIV_BY_OOT_N_PCA-10_all_post_pca_mask_std/'
+            plt.savefig(savedir + 'datacubes_original_vs_div_by_oot-' + date + '_det-'+ str(ind) + '.pdf', 
+                        format='pdf', bbox_inches='tight')
+            plt.close()
+
         # Extract the info on number of spectral exposures (nspec) and number of spectral channels (nwav).
         nspec, nwav = datacube.shape[0], datacube.shape[1]
         

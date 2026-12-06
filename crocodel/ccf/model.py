@@ -11,7 +11,7 @@ import scipy.constants as sc
 # from . import cross_correlation_utils as crocut
 # from . import ccf
 import sys
-sys.path.append('/rds/projects/p/piettaaa-exo-mapping/code/crocodel/')
+# sys.path.append('/rds/projects/p/piettaaa-exo-mapping/code/crocodel/')
 from crocodel.ccf import stellcorrection_utils as stc
 from crocodel.ccf import cross_correlation_utils as crocut
 from crocodel.ccf import astro_utils as aut
@@ -68,6 +68,9 @@ class Model:
         # Method ('transmission' or 'emission')
         self.method = self.config['data'][self.inst]['method']
         
+        # Do you want to do model reprocessing? 
+        self.do_model_reprocess = self.config['model']['do_model_reprocess']
+
         # Type of TP profile parametrization
         self.TP_type = self.config['model']['TP_type']
         
@@ -399,9 +402,9 @@ class Model:
 
             self.stellar_model_1D = stellar_model_spl((10**9)*self.gen.lam)
 
-            
+        
     
-    def get_phoenix_modelcube(self, datadetrend_dd = None):
+    def get_phoenix_modelcube(self, datadetrend_dd = None, vel = None):
         model_phoenix_flux = self.phoenix_model_flux 
         model_phoenix_wav = self.phoenix_model_wav
         ### Convolve spectra to instrument resolution 
@@ -423,14 +426,47 @@ class Model:
 
             for ind in range(norder):
                 for it in range(len(berv)):
-                    RV_star = self.Vsys + berv[it]
+                    if vel is None:
+                        RV_star = self.Vsys + berv[it]
+                    else:
+                        RV_star = vel
                     wavsoln_shift = crocut.doppler_shift_wavsoln(wavsoln=data_wavsoln[ind,:], 
                                                                  velocity = -1.*RV_star)
                     phoenix_modelcube[date][ind,it,:] = phoenix_model_spl(wavsoln_shift)
 
         return phoenix_modelcube
+    
+    def get_phoenix_model_spl_dict(self, datadetrend_dd = None):
+        model_phoenix_flux = self.phoenix_model_flux 
+        model_phoenix_wav = self.phoenix_model_wav
+        ### Convolve spectra to instrument resolution 
+        model_phoenix_flux_lsf = self.convolve_spectra_to_instrument_resolution(model_spec_orig=model_phoenix_flux)
+        
+        phoenix_model_spl = interpolate.make_interp_spline(model_phoenix_wav, model_phoenix_flux_lsf, bc_type='natural')
+        phoenix_model_spl_dict = {}
 
-    def get_simulated_stellar_modelcube(self, datadetrend_dd = None): # , model_phoenix_flux = None, model_phoenix_wav = None):
+        datelist = list(datadetrend_dd.keys()) 
+        for dt, date in enumerate(datelist):
+            phoenix_model_spl_dict[date] = {}
+            berv = datadetrend_dd[date]['berv']
+            data_wavsoln = datadetrend_dd[date]['data_wavsoln']
+            nspec = len(berv)
+            norder = data_wavsoln.shape[0]
+            nwav = data_wavsoln.shape[1]
+            for ind in range(norder):
+                phoenix_model_spl_dict[date][ind] = {}
+                for it in range(len(berv)):
+                    #### convolve to instrumental resolution 
+                    model_phoenix_flux_lsf = self.convolve_spectra_to_instrument_resolution(model_spec_orig=model_phoenix_flux)
+                    
+                    stellar_model_spl = interpolate.make_interp_spline(model_phoenix_wav, 
+                                                                       model_phoenix_flux_lsf, 
+                                                                       bc_type='natural')
+                    phoenix_model_spl_dict[date][ind][it] = phoenix_model_spl
+
+        return phoenix_model_spl_dict
+
+    def get_simulated_stellar_modelcube(self, datadetrend_dd = None, vel = None): # , model_phoenix_flux = None, model_phoenix_wav = None):
         
         ### Convolve spectra to instrument resolution 
         # model_phoenix_flux_lsf = self.convolve_spectra_to_instrument_resolution(model_spec_orig=model_phoenix_flux)
@@ -457,12 +493,46 @@ class Model:
                     stellar_model_spl = interpolate.make_interp_spline(self.stellar_model_dict['wavsoln'], 
                                                                        model_phoenix_flux_lsf, 
                                                                        bc_type='natural')
-                    RV_star = self.Vsys + berv[it]
+                    if vel is None:
+                        RV_star = self.Vsys + berv[it]
+                    else:
+                        RV_star = vel
                     wavsoln_shift = crocut.doppler_shift_wavsoln(wavsoln=data_wavsoln[ind,:], 
                                                                  velocity = -1.*RV_star)
-                    stellar_modelcube[date][ind,it,:] = stellar_model_spl(wavsoln_shift)
+                    stellar_modelcube[date][ind,it] = stellar_model_spl(wavsoln_shift)
 
         return stellar_modelcube 
+
+    def get_simulated_stellar_model_spl_dict(self, datadetrend_dd = None): # , model_phoenix_flux = None, model_phoenix_wav = None):
+        
+        ### Convolve spectra to instrument resolution 
+        # model_phoenix_flux_lsf = self.convolve_spectra_to_instrument_resolution(model_spec_orig=model_phoenix_flux)
+        
+        # phoenix_model_spl = interpolate.make_interp_spline(model_phoenix_wav, model_phoenix_flux_lsf, bc_type='natural')
+        
+        stellar_model_spl_dict = {}
+        datelist = list(datadetrend_dd.keys()) 
+        for dt, date in enumerate(datelist):
+            
+            berv = datadetrend_dd[date]['berv']
+            data_wavsoln = datadetrend_dd[date]['data_wavsoln']
+            nspec = len(berv)
+            norder = data_wavsoln.shape[0]
+            nwav = data_wavsoln.shape[1]
+            
+            stellar_model_spl_dict[date] = {}
+
+            for ind in range(norder):
+                stellar_model_spl_dict[date][ind] = {}
+                for it in range(len(berv)):
+                    #### convolve to instrumental resolution 
+                    model_phoenix_flux_lsf = self.convolve_spectra_to_instrument_resolution(model_spec_orig=self.stellar_model_dict[self.stellar_model_key][it,:])
+                    
+                    stellar_model_spl = interpolate.make_interp_spline(self.stellar_model_dict['wavsoln'], 
+                                                                       model_phoenix_flux_lsf, 
+                                                                       bc_type='natural')
+                    stellar_model_spl_dict[date][ind][it] = stellar_model_spl
+        return stellar_model_spl_dict 
     
     ####### Rotation kernel #######
     def rotation(self, vsini = None, model_wav = None, model_spec = None):
@@ -940,7 +1010,7 @@ class Model:
     
     def get_reprocessed_modelcube(self, model_spec = None, model_wav = None, 
                                   
-                                  model_Fp = None, phoenix_modelcube = None,
+                                  model_Fp = None, stellar_modelcube = None,
                                   
                                   datacube = None, 
                                   datacube_detrended = None, data_wavsoln = None,
@@ -1019,40 +1089,40 @@ class Model:
         ##### if yes then model_spec_shift_cube is only Fp, and you need to normalize it by phoenix_modelcube,
         ##### else just keep using it as is.
         if self.stellar_model == 'phoenix' or self.stellar_model == 'plastar':
-            model_spec_shift_cube = model_spec_shift_cube/phoenix_modelcube
+            model_spec_shift_cube = model_spec_shift_cube/stellar_modelcube
         
-        
-        # Inject the model into the data (should work for both transmission and emission as for transmission the model_spec has -ve sign)
-        if self.method == 'transmission':
-            datamodel = datacube * model_spec_shift_cube
-        elif self.method == 'emission':
-            datamodel = datacube * (1. + model_spec_shift_cube)
+        if self.do_model_reprocess:
+            # Inject the model into the data (should work for both transmission and emission as for transmission the model_spec has -ve sign)
+            if self.method == 'transmission':
+                datamodel = datacube * model_spec_shift_cube
+            elif self.method == 'emission':
+                datamodel = datacube * (1. + model_spec_shift_cube)
 
-        # Perform the linear regression fit to data+model
-        datamodel_fit = stc.linear_regression(X=pca_eigenvectors,
-                                                Y=datamodel)
-        # Detrend data+model
-        datamodel_detrended = datamodel/(datamodel_fit+1e-100) - 1.
+            # Perform the linear regression fit to data+model
+            datamodel_fit = stc.linear_regression(X=pca_eigenvectors,
+                                                    Y=datamodel)
+            # Detrend data+model
+            datamodel_detrended = datamodel/(datamodel_fit+1e-100) - 1.
 
-        # Zero out the same channels/columns as done for the datacube (including the ones post PCA)
-        datamodel_detrended[:, post_pca_mask] = 0.
-        # Also zero out the bad columns 
-        datamodel_detrended[:, colmask] = 0.
-        
-        # Calculate the reprocessed modelcube
-        model_reprocess = datamodel_detrended - datacube_detrended
-        
-        # Zero out the model for channels you want to mask 
-        model_reprocess[:, post_pca_mask] = 0.
-        model_reprocess[:, colmask] = 0.
-
-        avoid_mask = np.logical_or(post_pca_mask, colmask) 
-        
-        return model_reprocess, avoid_mask # see line 684 in croc on how to use this output further 
-        
-    
-
+            # Zero out the same channels/columns as done for the datacube (including the ones post PCA)
+            datamodel_detrended[:, post_pca_mask] = 0.
+            # Also zero out the bad columns 
+            datamodel_detrended[:, colmask] = 0.
             
+            # Calculate the reprocessed modelcube
+            model_reprocess = datamodel_detrended - datacube_detrended
+            
+            # Zero out the model for channels you want to mask 
+            model_reprocess[:, post_pca_mask] = 0.
+            model_reprocess[:, colmask] = 0.
+
+            avoid_mask = np.logical_or(post_pca_mask, colmask) 
+            
+            return model_reprocess, avoid_mask # see line 684 in croc on how to use this output further 
+        else:
+            avoid_mask = np.logical_or(post_pca_mask, colmask) 
+            return model_spec_shift_cube, avoid_mask
+        
     
     def logL_fast(self, theta, datadetrend_dd = None, order_inds = None, debug = False):
         """Function to calculate the total logL for data from a single instrument and all dates combined as per the 
@@ -1108,7 +1178,7 @@ class Model:
         elif self.stellar_model == 'plastar':
             model_wav, model_Fp_orig = self.get_Fp_spectra()
             
-            phoenix_modelcube = self.get_simulated_stellar_modelcube(datadetrend_dd = datadetrend_dd)
+            stellar_sim_modelcube = self.get_simulated_stellar_modelcube(datadetrend_dd = datadetrend_dd)
             
             ### Rotationally broaden the planetary spectrum
              
@@ -1127,9 +1197,9 @@ class Model:
             # Convolve the model to the instrument resolution already
             model_spec = self.convolve_spectra_to_instrument_resolution(model_spec_orig=model_spec_orig_broadened)
             model_Fp = None
-            phoenix_modelcube = {}
+            stellar_modelcube = {}
             for date in datelist:
-                phoenix_modelcube[date] = None
+                stellar_modelcube[date] = None
             
 
         logL_per_date = np.empty(len(datelist))
@@ -1146,14 +1216,16 @@ class Model:
                 nspec = datadetrend_dd[date]['datacube'][ind, :, :].shape[0]
                 
                 # Calculate the reprocessed modelcube for the given values of Kp and Vsys
-                if self.stellar_model == 'phoenix' or self.stellar_model == 'plastar':
-                    phoenix_modelcube_inp = phoenix_modelcube[date][ind,:,:]
+                if self.stellar_model == 'phoenix':
+                    stellar_modelcube_inp = phoenix_modelcube[date][ind,:,:]
+                elif self.stellar_model == 'plastar':
+                    stellar_modelcube_inp = stellar_sim_modelcube[date][ind,:,:]
                 else:
-                    phoenix_modelcube_inp = None
+                    stellar_modelcube_inp = None
                 model_reprocess, avoid_mask = self.get_reprocessed_modelcube(
                                                 model_spec = model_spec, model_wav = model_wav, 
                                                 
-                                                model_Fp = model_Fp, phoenix_modelcube = phoenix_modelcube_inp,
+                                                model_Fp = model_Fp, stellar_modelcube = stellar_modelcube_inp,
                                                 
                                                 datacube = datadetrend_dd[date]['datacube'][ind, :, :], 
                                                 datacube_detrended = datadetrend_dd[date]['datacube_detrended'][ind, :, :], 
@@ -1435,7 +1507,6 @@ class Model:
             else:
                 model_wav, model_Fp_orig = fixed_model_wav, fixed_model_spec
                 
-            phoenix_modelcube = self.get_phoenix_modelcube(datadetrend_dd = datadetrend_dd)
             
             ### Rotationally broaden the planetary spectrum 
             model_Fp_orig_broadened, _ = self.rotation(vsini = self.vsini_planet, 
@@ -1451,23 +1522,18 @@ class Model:
             else:
                 model_wav, model_Fp_orig = fixed_model_wav, fixed_model_spec
                 
-            phoenix_modelcube = self.get_simulated_stellar_modelcube(datadetrend_dd = datadetrend_dd)
-            
             ### Rotationally broaden the planetary spectrum 
             model_Fp_orig_broadened, _ = self.rotation(vsini = self.vsini_planet, 
                                                        model_wav = model_wav, model_spec = model_Fp_orig)
             
-            
             model_Fp = self.convolve_spectra_to_instrument_resolution(model_spec_orig=model_Fp_orig_broadened)
-            model_spec = None
-            
+            # model_spec = None
             
         else:
             if fixed_model_spec is None:
                 model_wav, model_spec_orig = self.get_spectra()
             else:
                 model_wav, model_spec_orig = fixed_model_wav, fixed_model_spec
-            
             # Rotationally broaden the spectrum 
             model_spec_orig_broadened, _ = self.rotation(vsini = self.vsini_planet, 
                                             model_wav = model_wav, model_spec = model_spec_orig)   
@@ -1514,15 +1580,19 @@ class Model:
                     setattr(self, 'Vsys', Vsys_val)
                     setattr(self, 'Kp', Kp_val)
                     
-                    
-                    if self.stellar_model == 'phoenix' or self.stellar_model == 'plastar':
-                        phoenix_modelcube_inp = phoenix_modelcube[date][ind,:,:]
+                    if self.stellar_model == 'phoenix':
+                        phoenix_modelcube = self.get_phoenix_modelcube(datadetrend_dd = datadetrend_dd)
+                        stellar_modelcube_inp = phoenix_modelcube[date][ind,:,:]
+                    elif self.stellar_model == 'plastar':
+                        stellar_sim_modelcube = self.get_simulated_stellar_modelcube(datadetrend_dd = datadetrend_dd)
+                        stellar_modelcube_inp = stellar_sim_modelcube[date][ind,:,:]
                     else:
-                        phoenix_modelcube_inp = None
+                        stellar_modelcube_inp = None
+
                     # Compute the reprocessed model 
                     model_reprocess, avoid_mask = self.get_reprocessed_modelcube(model_spec = model_spec, model_wav = model_wav, 
                                                                                     
-                                                                                    model_Fp = model_Fp, phoenix_modelcube = phoenix_modelcube_inp,
+                                                                                    model_Fp = model_Fp, stellar_modelcube = stellar_modelcube_inp,
                                                                                     
                                                     datacube = datadetrend_dd[date]['datacube'][ind, :, :], 
                                                     datacube_detrended = datadetrend_dd[date]['datacube_detrended'][ind, :, :], 
@@ -1803,7 +1873,7 @@ class Model:
                             phoenix_modelcube_inp = None
                         model_reprocess, avoid_mask = self.get_reprocessed_modelcube(model_spec = model_spec, model_wav = model_wav, 
                                                                                      
-                                                                                     model_Fp = model_Fp, phoenix_modelcube = phoenix_modelcube_inp,
+                                                                                     model_Fp = model_Fp, stellar_modelcube = phoenix_modelcube_inp,
                                                                                      
                                                         datacube = datadetrend_dd[date]['datacube'][ind, :, :], 
                                                         datacube_detrended = datadetrend_dd[date]['datacube_detrended'][ind, :, :], 
@@ -1965,7 +2035,6 @@ class Model:
             else:
                 model_wav, model_Fp_orig = fixed_model_wav, fixed_model_spec
             
-            phoenix_modelcube = self.get_phoenix_modelcube(datadetrend_dd = datadetrend_dd) ## This includes broadening by instrument LSF
             ### Rotationally broaden the planetary spectrum 
             model_Fp_orig_broadened, _ = self.rotation(vsini = self.vsini_planet, 
                                                        model_wav = model_wav, model_spec = model_Fp_orig)
@@ -1980,7 +2049,7 @@ class Model:
             else:
                 model_wav, model_Fp_orig = fixed_model_wav, fixed_model_spec
             
-            phoenix_modelcube = self.get_simulated_stellar_modelcube(datadetrend_dd = datadetrend_dd) ## This includes broadening by instrument LSF
+            # plastar_modelcube = self.get_simulated_stellar_modelcube(datadetrend_dd = datadetrend_dd) ## This includes broadening by instrument LSF
             ### Rotationally broaden the planetary spectrum 
             model_Fp_orig_broadened, _ = self.rotation(vsini = self.vsini_planet, 
                                                        model_wav = model_wav, model_spec = model_Fp_orig)
@@ -2014,6 +2083,13 @@ class Model:
         ########### Loop over dates, and get trail matrix (summed across all detectors) and then convert that to KpVsys maps for that date by shift by Kp and interpolation 
         #####################################################################################################################################################################
         #####################################################################################################################################################################
+        if self.stellar_model == 'phoenix':
+            stellar_model_spl_dict = self.get_phoenix_model_spl_dict(datadetrend_dd = datadetrend_dd) ## This includes broadening by instrument LSF
+        elif self.stellar_model =='plastar':
+            stellar_model_spl_dict = self.get_simulated_stellar_model_spl_dict(datadetrend_dd = datadetrend_dd)
+        else:
+            print("Stellar model has been set to neither plastar or phoenix")
+        
         CC_matrix_all_dates , logL_matrix_all_dates = {}, {}
         for dt, date in enumerate(datelist):
             
@@ -2022,8 +2098,10 @@ class Model:
             phases = datadetrend_dd[date]['phases']
             berv = datadetrend_dd[date]['berv']
             nspec = datacube_mean_sub.shape[1]
-            if self.stellar_model == 'phoenix' or self.stellar_model == 'plastar':
-                phoenix_modelcube_this_date = phoenix_modelcube[date]
+            # if self.stellar_model == 'phoenix':
+            #     stellar_modelcube_this_date = phoenix_modelcube[date]
+            # elif self.stellar_model == 'plastar':
+            #     stellar_modelcube_this_date = plastar_modelcube[date]
             
             
             cc_matrix_all_orders, logL_matrix_all_orders = np.zeros((len(order_inds), nspec, nVsys)), np.zeros((len(order_inds), nspec, nVsys))
@@ -2032,6 +2110,8 @@ class Model:
             for i_ind, ind in tqdm(enumerate(order_inds)): 
                 avoid_mask = np.logical_or(datadetrend_dd[date]['colmask'][ind, :],datadetrend_dd[date]['post_pca_mask'][ind, :])
                 ## Loop over time 
+                wav_to_plot, model_to_plot = [], []
+                stellar_model_to_plot = []
                 for it in tqdm(range(nspec)):
                     ## Loop over velocities 
                     for iv, vel in enumerate(Vsys_range):
@@ -2041,60 +2121,66 @@ class Model:
                         # Effectively Doppler shifting the model by +vel
                         # model_spec_flux_shift = splev(data_wavsoln_shift, model_spl)
                         model_spec_flux_shift = model_spl(data_wavsoln_shift)
-                        
-                        # if it == 0 and iv ==0:
-                            # plt.figure(figsize = (10,8))
-                            # plt.plot(data_wavsoln_shift, model_spec_flux_shift/phoenix_modelcube_this_date[ind,it, :], color = 'r', label = 'FpFs')
-                            # plt.legend()
-                            # plt.savefig(savedir + 'FpFs_'+str(ind)+'.png', format='png', dpi=300, bbox_inches='tight')  
-                            
-                            # plt.figure(figsize = (10,8))
-                            # plt.plot(data_wavsoln_shift, model_spec_flux_shift, color = 'r', label = 'Fp')
-                            # plt.legend()
-                            # plt.savefig(savedir + 'Fp_'+str(ind)+'.png', format='png', dpi=300, bbox_inches='tight')  
-                            
-                            # plt.figure(figsize = (10,8))
-                            # plt.plot(data_wavsoln_shift, phoenix_modelcube_this_date[ind,it, :], color = 'r', label = 'Fs')
-                            # plt.legend()
-                            # plt.savefig(savedir + 'Fs_'+str(ind)+'.png', format='png', dpi=300, bbox_inches='tight') 
-                        
-                        # plt.close('all')
-                        
-                        if self.stellar_model == 'phoenix':
-                            model_spec_flux_shift = model_spec_flux_shift/phoenix_modelcube_this_date[ind,it, :]
-                        elif self.stellar_model == 'plastar':
-                            model_spec_flux_shift = model_spec_flux_shift/phoenix_modelcube_this_date[ind,it, :]
-                        
+
+                        if self.method == 'emission':
+                            stellar_model_exp = stellar_model_spl_dict[date][ind][it](data_wavsoln_shift)
+                                                
+                            ### Compute Fp/Fs for this exp
+                            model_spec_flux_shift = model_spec_flux_shift/stellar_model_exp
                         # Subtract the mean from the model
                         model_spec_flux_shift = model_spec_flux_shift - crocut.fast_mean(model_spec_flux_shift)
                         #### Compute the cross correlation value between the shifted model and the data
-                        
-                        if it == 0 and vel in [Vsys_range[0], Vsys_range[-1]]:
-                            plt.suptitle('Data vs Model; exposure ' + str(it) )
-                            plt.figure(figsize=(12, 6))
-                            plt.subplot(1, 2, 1)
-                            plt.plot(data_wavsoln[ind, ~avoid_mask], datacube_mean_sub[ind, it, ~avoid_mask], color='k', label='data')
-                            plt.legend()
-                            plt.xlabel('Wavelength [nm]')
-                            plt.ylabel('Flux')
-                            plt.title('Data')
+                        if vel == Vsys_range[0]:
+                            wav_to_plot.append(data_wavsoln[ind,~avoid_mask])
+                            model_to_plot.append(model_spec_flux_shift[~avoid_mask])
+                            if self.method == 'emission':
+                                stellar_model_to_plot.append(stellar_model_exp)
+                            
+                        # if it == 0 and vel in [Vsys_range[0], Vsys_range[-1]]:
+                        #     plt.suptitle('Data vs Model; exposure ' + str(it) )
+                        #     plt.figure(figsize=(12, 6))
+                        #     plt.subplot(1, 2, 1)
+                        #     plt.plot(data_wavsoln[ind, ~avoid_mask], datacube_mean_sub[ind, it, ~avoid_mask], color='k', label='data')
+                        #     plt.legend()
+                        #     plt.xlabel('Wavelength [nm]')
+                        #     plt.ylabel('Flux')
+                        #     plt.title('Data')
 
-                            plt.subplot(1, 2, 2)
-                            plt.plot(data_wavsoln_shift[~avoid_mask], model_spec_flux_shift[~avoid_mask], color='r', label='model')
-                            plt.legend()
-                            plt.xlabel('Wavelength [nm]')
-                            plt.ylabel('Flux')
-                            plt.title('Model')
-                            # plt.figure(figsize = (10,8))
-                            # plt.plot(data_wavsoln[ind,~avoid_mask], datacube_mean_sub[ind,it,~avoid_mask], color = 'k', label = 'data')
-                            # plt.plot(data_wavsoln_shift[~avoid_mask], model_spec_flux_shift[~avoid_mask], color = 'r', label = 'model')
-                            plt.legend()
-                            plt.savefig(savedir + 'data_model_comp_order_'+str(ind)+'_'+str(vel)+'.png', format='png', dpi=300, bbox_inches='tight')  
-                        plt.close('all')
+                        #     plt.subplot(1, 2, 2)
+                        #     plt.plot(data_wavsoln_shift[~avoid_mask], model_spec_flux_shift[~avoid_mask], color='r', label='model')
+                        #     plt.legend()
+                        #     plt.xlabel('Wavelength [nm]')
+                        #     plt.ylabel('Flux')
+                        #     plt.title('Model')
+                        #     # plt.figure(figsize = (10,8))
+                        #     # plt.plot(data_wavsoln[ind,~avoid_mask], datacube_mean_sub[ind,it,~avoid_mask], color = 'k', label = 'data')
+                        #     # plt.plot(data_wavsoln_shift[~avoid_mask], model_spec_flux_shift[~avoid_mask], color = 'r', label = 'model')
+                        #     plt.legend()
+                        #     plt.savefig(savedir + 'data_model_comp_order_'+str(ind)+'_'+str(vel)+'.png', format='png', dpi=300, bbox_inches='tight')  
+
+
                         _, cc_matrix_all_orders[i_ind,it,iv], logL_matrix_all_orders[i_ind,it,iv] = crocut.fast_cross_corr(data=datacube_mean_sub[ind,it,~avoid_mask], 
                                                                                                                      model=model_spec_flux_shift[~avoid_mask])
-                        
+                # plt.legend()
+ 
             CC_matrix_all_dates[dt] , logL_matrix_all_dates[dt] = np.sum(cc_matrix_all_orders, axis = 0), np.sum(logL_matrix_all_orders, axis = 0)              
+        plt.figure()
+        # plt.plot(data_to_plot[0], model_to_plot[0], 
+        # color='r', linewidth = '0.8', label = str(0))
+        # plt.plot(data_to_plot[1], model_to_plot[1], 
+        # color='b', linewidth = '0.8', label = str(1))
+        plt.plot(wav_to_plot[0], model_to_plot[0]-model_to_plot[-1], 
+        color='r', linewidth = '0.8')
+
+        plt.xlabel('Wavelength [nm]')
+        plt.ylabel('Flux')
+        plt.savefig(savedir + 'model_first_minus_last.png', format='png', dpi=300, bbox_inches='tight')  
+        plt.close()
+        model_cc_save = {}
+        model_cc_save['wav_to_plot'] = wav_to_plot
+        model_cc_save['model_to_plot'] = model_to_plot
+        model_cc_save['stellar_model_to_plot'] = stellar_model_to_plot
+        np.save(savedir + 'model_cc_save.npy', model_cc_save)
 
         CC_trail_matrix_save = {}
         

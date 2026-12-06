@@ -172,7 +172,7 @@ def get_data_BJD_phase_Vbary_crires_plus(spec_dd_path = None,
             T0_ref = Time(T0_inp, format = 'jd', location = paranal, 
                             scale = 'utc')
             
-            star_coord = SkyCoord([radec], unit=(un.hourangle, un.deg), frame = spec_dd_inp['radesys'] )
+            star_coord = SkyCoord([radec], unit=(un.deg, un.deg), frame = spec_dd_inp['radesys'] )
             
             ## Calculate the light correction time for the t_stamp 
             timecorrection_delta = t_stamp.light_travel_time(star_coord,'barycentric')
@@ -185,7 +185,7 @@ def get_data_BJD_phase_Vbary_crires_plus(spec_dd_path = None,
             T0_ref = Time(T0_inp, format = 'jd', location = paranal, 
                             scale = 'utc')
             
-            star_coord = SkyCoord([radec], unit=(un.hourangle, un.deg), frame = spec_dd_inp['radesys'])
+            star_coord = SkyCoord([radec], unit=(un.deg, un.deg), frame = spec_dd_inp['radesys'])
             
             ## Calculate the light correction time for the t_stamp 
             timecorrection_delta = t_stamp.light_travel_time(star_coord,'barycentric')
@@ -204,8 +204,8 @@ def get_data_BJD_phase_Vbary_crires_plus(spec_dd_path = None,
         ## Populate arrays 
         times_BJD_TDB[it], Vbary[it], phases[it] = time_corrected[0].jd, Vbary_, phase
     
-    # import pdb
-    # pdb.set_trace()
+    import pdb
+    pdb.set_trace()
     
     airmass = None
     datestr = Time(times_BJD_TDB, format = 'jd')[0].isot.split("T")[0]
@@ -213,24 +213,24 @@ def get_data_BJD_phase_Vbary_crires_plus(spec_dd_path = None,
     
     if time_index_mask is not None:
         spec_dd_sav['spdatacube'] = spec_dd_inp['flux'][:,time_index_mask,:]
-        spec_dd_sav['wavsoln'] = spec_dd_inp['wavelength'][:,0,:]
+        spec_dd_sav['wavsoln'] = spec_dd_inp['wavelength'][:,:]
         spec_dd_sav['file_name'] = file_name
         spec_dd_sav['airmass'] = None ## not saving airmasses for now 
         spec_dd_sav['time'] = times_BJD_TDB[time_index_mask]
         spec_dd_sav['nod_pos'] = spec_dd_inp['nod_pos'][time_index_mask]
         spec_dd_sav['bary_RV'] = Vbary[time_index_mask]
         spec_dd_sav['phases'] = phases[time_index_mask]
-        spec_dd_sav['nancolmask'] = spec_dd_inp['nancolmask']
+        # spec_dd_sav['nancolmask'] = spec_dd_inp['nancolmask']
     else:
         spec_dd_sav['spdatacube'] = spec_dd_inp['flux']
-        spec_dd_sav['wavsoln'] = spec_dd_inp['wavelength'][:,0,:]
+        spec_dd_sav['wavsoln'] = spec_dd_inp['wavelength'][:,:]
         spec_dd_sav['file_name'] = file_name
         spec_dd_sav['airmass'] = None ## not saving airmasses for now 
         spec_dd_sav['time'] = times_BJD_TDB
         spec_dd_sav['nod_pos'] = spec_dd_inp['nod_pos']
         spec_dd_sav['bary_RV'] = Vbary
         spec_dd_sav['phases'] = phases
-        spec_dd_sav['nancolmask'] = spec_dd_inp['nancolmask']
+        # spec_dd_sav['nancolmask'] = spec_dd_inp['nancolmask']
         
     print('phases: ', phases)
 
@@ -1162,5 +1162,3 @@ def carmenes_parse3(parse2_path = None, savedir = None,
     np.save(savedir + spdd_load['savestring'] + '_' + bandpass + '_parse3.npy', spdatacube_dd)
     if return_spdd:
         return spdatacube_dd
-    
-    
