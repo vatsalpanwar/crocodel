@@ -208,7 +208,8 @@ class Model:
             self.species_fastchem_indices = {}
             for sp in self.species: ## Only do this for the species we are including in the model
                 # if sp != "h_minus":
-                self.species_fastchem_indices[sp] = self.fastchem.getGasSpeciesIndex(self.species_name_fastchem[sp])
+                if sp != 'h_minus_ff':
+                    self.species_fastchem_indices[sp] = self.fastchem.getGasSpeciesIndex(self.species_name_fastchem[sp])
             ## "h2" is usually not in the free abundances so get its index as well separately.
             self.species_fastchem_indices["h2"] = self.fastchem.getGasSpeciesIndex("H2")
 
@@ -239,7 +240,7 @@ class Model:
             self.T_irr= self.config['model']['T_irr']
             self.log_gamma= self.config['model']['log_gamma']
             self.log_kappa_IR= self.config['model']['log_kappa_IR']
-            self.f_global= self.config['model']['f_global'] # Setting this to one let's it be folded into T_eq
+            # self.f_global= self.config['model']['f_global'] # Setting this to one let's it be folded into T_eq ## commenting out for using Krishna's function
             
         elif self.TP_type == 'custom_fixed':
             # self.TP_data = ascii_reader.read(self.config['model']['TP_path'])
@@ -640,14 +641,23 @@ class Model:
             gen_.set_T(self.P1, self.T1, self.P2, self.T2, P0= self.P0, T0= self.T0, type = self.TP_type) # This part should have options to choose different kinds of TP profile.
  
         elif self.TP_type == 'Guillot':
-            gen_.T = aut.guillot_TP(pressure_levels = gen_.P.copy()/1e5, # Pressure should be in bars for this 
-                                   T_int = self.T_int, 
-                                   T_eq = None, 
-                                   gamma = 10.**self.log_gamma, 
-                                   gravity = 10.**self.log_g, 
-                                    kappa_IR = 10.**self.log_kappa_IR, 
-                                    f_global = self.f_global,
-                                    T_irr = self.T_irr)
+            # gen_.T = aut.guillot_TP(pressure_levels = gen_.P.copy()/1e5, # Pressure should be in bars for this 
+            #                        T_int = self.T_int, 
+            #                        T_eq = None, 
+            #                        gamma = 10.**self.log_gamma, 
+            #                        gravity = 10.**self.log_g, 
+            #                         kappa_IR = 10.**self.log_kappa_IR, 
+            #                         f_global = self.f_global,
+            #                         T_irr = self.T_irr)
+            gen_.T = aut.guillot_Krishna(pressure_levels = gen_.P.copy()/1e5, # Pressure should be in bars for this 
+                         Tirr = self.T_irr,
+                         logg = self.log_g, 
+                        Tint = self.T_int, 
+                        logg1 = self.log_gamma, 
+                        logkir = self.log_kappa_IR, 
+                       
+                       )
+
         elif self.TP_type == 'custom_fixed':
             # tempS, presS = self.TP_data['T[K]'], self.TP_data['P[bar]']
             tempS, presS = self.TP_data[0], self.TP_data[1]
@@ -868,8 +878,16 @@ class Model:
             ####### Extracting the h_minus from the Fastchem itself.
             
             for sp in self.species:
-                vmr = number_densities[:, self.species_fastchem_indices[sp]]/gas_number_density
-                X[sp] = vmr 
+                if sp != 'h_minus_ff':
+                    vmr = number_densities[:, self.species_fastchem_indices[sp]]/gas_number_density
+                    X[sp] = vmr
+                elif sp == 'h_minus_ff':
+                    e_minus_index = self.fastchem.getGasSpeciesIndex('e-')
+                    H_index = self.fastchem.getGasSpeciesIndex('H')
+                    vmr_eminus = number_densities[:, e_minus_index]/gas_number_density
+                    vmr_H = number_densities[:, H_index]/gas_number_density
+                    X['h_minus_ff'] = vmr_eminus * vmr_eminus
+                
             vmr_h2 = number_densities[:, self.species_fastchem_indices["h2"]]/gas_number_density
             X["h2"] = vmr_h2
             

@@ -146,6 +146,28 @@ class Mol_absorp:
             opac_func = RegularGridInterpolator((lam_array,P_array,T_array),array,bounds_error=False,fill_value=None)
             return opac_func, lam_array, P_array, T_array
         
+        elif mol == "h_minus_bf":
+            P_array = np.linspace(0,7,num = 8)
+            T_array = np.array([300.0,400.0,500.0,600.0,700.0,800.0,900.0,1000.0,1200.0,1400.0,1600.0,1800.0,2000.0,2500.0,3000.0,3500.0])
+            nu_grid =  np.linspace(sc.c/50.0e-6,sc.c/0.4e-6,num = 24801,endpoint = True)
+            lam_array = sc.c/nu_grid[::-1]
+            lam_bools = (lam_array>=np.amin(atm.lam)) & (lam_array<=np.amax(atm.lam))
+            lam_array = lam_array[lam_bools]
+            array = self.h_min_opac_bf(lam_array, np.power(10.0,P_array), T_array)
+            opac_func = RegularGridInterpolator((lam_array,P_array,T_array),array,bounds_error=False,fill_value=None)
+            return opac_func, lam_array, P_array, T_array
+
+        elif mol == "h_minus_ff":
+            P_array = np.linspace(0,7,num = 8)
+            T_array = np.array([300.0,400.0,500.0,600.0,700.0,800.0,900.0,1000.0,1200.0,1400.0,1600.0,1800.0,2000.0,2500.0,3000.0,3500.0])
+            nu_grid =  np.linspace(sc.c/50.0e-6,sc.c/0.4e-6,num = 24801,endpoint = True)
+            lam_array = sc.c/nu_grid[::-1]
+            lam_bools = (lam_array>=np.amin(atm.lam)) & (lam_array<=np.amax(atm.lam))
+            lam_array = lam_array[lam_bools]
+            array = self.h_min_opac_ff(lam_array, np.power(10.0,P_array), T_array)
+            opac_func = RegularGridInterpolator((lam_array,P_array,T_array),array,bounds_error=False,fill_value=None)
+            return opac_func, lam_array, P_array, T_array
+
         else:
             # if mol in atm.model["opac"]:
             #     f = h5py.File(atm.model["opac"]["file_loc"] + atm.model["opac"]["opac"] + "/"+ atm.model["opac"][mol]+".hdf5", "r")
@@ -313,4 +335,132 @@ class Mol_absorp:
         # plt.savefig('/home/astro/phsprd/code/genesis/outputs/'+  'test_cross_section_h_minus.png', format = 'png', dpi = 300, bbox_inches = 'tight')
         
         
+        return logsigma
+
+    def safe_log10_where(self, x, floor=-100):
+        # Calculate log10 only where x > 0 to prevent runtime warnings
+        return 10 * np.where(x > 0, np.log10(np.where(x > 0, x, 1)), floor)
+
+    def h_min_opac_bf(self, lam, P, T):
+        
+        f = (1.6419-lam*1.0e6)/(lam*1.0e6*1.6419)
+        f[f<0] = 0.0
+        func = 152.519 + 49.534*np.power(f,0.5) - 118.858*np.power(f,1) + 92.536*np.power(f,1.5) - 34.194*np.power(f,2) + 4.982*np.power(f,2.5)
+        cs = 1.0e-18 * lam*lam*lam * 1.0e18 * np.power(f,1.5) * func
+        #cs *= 1.0e-4 #cm^2 to m^2
+        kbf = np.zeros((len(lam), len(T)))
+        alpha = sc.h*sc.c/sc.k
+        #kbf[:,:] = 0.75 * np.power(T,-2.5)[np.newaxis,:] * np.exp(alpha/(1.6419*1.0e-6*T))[np.newaxis,:] * (1.0 - np.exp(-alpha/(lam[:,np.newaxis]*T[np.newaxis,:])) ) * cs[:,np.newaxis]
+        #kbf[:,:] = cs[:,np.newaxis]
+        #kbf[:,:] = cs[:,np.newaxis] * (1.0 - np.exp(-alpha/(lam[:,np.newaxis]*T[np.newaxis,:])) )
+        kbf[:,:] =  cs[:,np.newaxis]*(1.0 - np.exp(-alpha/(lam[:,np.newaxis]*T[np.newaxis,:])) )
+        A = np.zeros(6)
+        B = np.zeros(6)
+        C = np.zeros(6)
+        D = np.zeros(6)
+        E = np.zeros(6)
+        F = np.zeros(6)
+        A[1] = 2483.346
+        A[2] = -3449.889
+        A[3] = 2200.04
+        A[4] = -696.271
+        A[5] = 88.283
+        B[1] = 285.827
+        B[2] = -1158.382
+        B[3] = 2427.719
+        B[4] = -1841.4
+        B[5] = 444.517
+        C[1] = -2054.291
+        C[2] = 8746.523
+        C[3] = -13651.105
+        C[4] = 8624.97
+        C[5] = -1863.864
+        D[1] = 2827.776
+        D[2] = -11485.632
+        D[3] = 16755.524
+        D[4] = -10051.53
+        D[5] = 2095.288
+        E[1] = -1341.537
+        E[2] = 5303.609
+        E[3] = -7510.494
+        E[4] = 4400.067
+        E[5] = -901.788
+        F[1] = 208.952
+        F[2] = -812.939
+        F[3] = 1132.738
+        F[4] = -655.02
+        F[5] = 132.985
+        lum = lam*1.0e6
+        kff = np.zeros((len(lam),len(T)))
+        for i in range(1,6):
+            kff[:,:] += 1.0e-29 * np.power(5040.0/T, float((i+2.0)/2.0))[np.newaxis,:] * (lum*lum*A[i] + B[i] + C[i]/lum + D[i]/(lum*lum) + E[i]/(lum*lum*lum) + F[i]/(lum*lum*lum*lum) )[:,np.newaxis]
+        kff /=  0.75 * np.power(T,-2.5)[np.newaxis,:] * np.exp(alpha/(1.6419*1.0e-6*T))[np.newaxis,:]
+        #kff *= (1.0 - np.exp(-alpha/(lam[:,np.newaxis]*T[np.newaxis,:])) )
+        logsigma = np.zeros((len(lam),len(P),len(T)))
+        # ktot = kbf
+        # logsigma[:,:,:] = np.log10(1.0e-4*(kbf[:,np.newaxis,:]))
+        logsigma[:,:,:] = self.safe_log10_where(1.0e-4*(kbf[:,np.newaxis,:]))
+        # import pdb; pdb.set_trace()
+        return logsigma
+    
+    def h_min_opac_ff(self, lam, P, T):
+        
+        f = (1.6419-lam*1.0e6)/(lam*1.0e6*1.6419)
+        f[f<0] = 0.0
+        func = 152.519 + 49.534*np.power(f,0.5) - 118.858*np.power(f,1) + 92.536*np.power(f,1.5) - 34.194*np.power(f,2) + 4.982*np.power(f,2.5)
+        cs = 1.0e-18 * lam*lam*lam * 1.0e18 * np.power(f,1.5) * func
+        #cs *= 1.0e-4 #cm^2 to m^2
+        kbf = np.zeros((len(lam), len(T)))
+        alpha = sc.h*sc.c/sc.k
+        #kbf[:,:] = 0.75 * np.power(T,-2.5)[np.newaxis,:] * np.exp(alpha/(1.6419*1.0e-6*T))[np.newaxis,:] * (1.0 - np.exp(-alpha/(lam[:,np.newaxis]*T[np.newaxis,:])) ) * cs[:,np.newaxis]
+        #kbf[:,:] = cs[:,np.newaxis]
+        #kbf[:,:] = cs[:,np.newaxis] * (1.0 - np.exp(-alpha/(lam[:,np.newaxis]*T[np.newaxis,:])) )
+        kbf[:,:] =  cs[:,np.newaxis]*(1.0 - np.exp(-alpha/(lam[:,np.newaxis]*T[np.newaxis,:])) )
+        A = np.zeros(6)
+        B = np.zeros(6)
+        C = np.zeros(6)
+        D = np.zeros(6)
+        E = np.zeros(6)
+        F = np.zeros(6)
+        A[1] = 2483.346
+        A[2] = -3449.889
+        A[3] = 2200.04
+        A[4] = -696.271
+        A[5] = 88.283
+        B[1] = 285.827
+        B[2] = -1158.382
+        B[3] = 2427.719
+        B[4] = -1841.4
+        B[5] = 444.517
+        C[1] = -2054.291
+        C[2] = 8746.523
+        C[3] = -13651.105
+        C[4] = 8624.97
+        C[5] = -1863.864
+        D[1] = 2827.776
+        D[2] = -11485.632
+        D[3] = 16755.524
+        D[4] = -10051.53
+        D[5] = 2095.288
+        E[1] = -1341.537
+        E[2] = 5303.609
+        E[3] = -7510.494
+        E[4] = 4400.067
+        E[5] = -901.788
+        F[1] = 208.952
+        F[2] = -812.939
+        F[3] = 1132.738
+        F[4] = -655.02
+        F[5] = 132.985
+        lum = lam*1.0e6
+        kff = np.zeros((len(lam),len(T)))
+        for i in range(1,6):
+            kff[:,:] += 1.0e-29 * np.power(5040.0/T, float((i+2.0)/2.0))[np.newaxis,:] * (lum*lum*A[i] + B[i] + C[i]/lum + D[i]/(lum*lum) + E[i]/(lum*lum*lum) + F[i]/(lum*lum*lum*lum) )[:,np.newaxis]
+        kff /=  0.75 * np.power(T,-2.5)[np.newaxis,:] * np.exp(alpha/(1.6419*1.0e-6*T))[np.newaxis,:]
+        #kff *= (1.0 - np.exp(-alpha/(lam[:,np.newaxis]*T[np.newaxis,:])) )
+        logsigma = np.zeros((len(lam),len(P),len(T)))
+        # ktot = kff
+        # logsigma[:,:,:] = np.log10(1.0e-4*(kff[:,np.newaxis,:]))
+        logsigma[:,:,:] = self.safe_log10_where(1.0e-4*(kbf[:,np.newaxis,:]))
+        # import pdb; pdb.set_trace()
         return logsigma

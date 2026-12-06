@@ -17,6 +17,7 @@ import glob
 import astropy.io.fits as fits
 from scipy.special import comb
 import scipy.constants as sc
+from scipy import special
 
 def compute_equivalent_width(spectrum = None, wavsoln = None, line_range = None, continuum_range = None):
     """Compute Equivalent Width of a spectral line.
@@ -270,6 +271,57 @@ def get_BERV(time_array = None, time_format = None, ra_dec = None, obs_location 
     berv_array = np.array([j.to((un.km / un.s)).value for j in berv_list])
 
     return berv_array
+
+def guillot_Krishna(pressure_levels = None, Tirr = None, logg = None, logg1 = None, logkir = None, Tint = 400, alpha=0.5):
+    """
+    Eq 49 of Guillot 2010, a global average PT profile assuming a
+    gray atmosphere in radiative equilibrium.
+
+    Inputs: Tirr - irradiation temperature
+            logg - surface gravity (log cgs)
+            logg1 - log gamma 1
+            logkir - log kappa_irr
+
+    Outputs: T - temperature
+             P - pressure
+
+    Calls:
+
+    Called by: fx_ functions
+    """
+    g0=(10.**logg)/100. #m/s2
+    kv1=10.**(logg1+logkir)
+    kv2=10.**(logg1+logkir)
+    kth=10.**logkir
+    ########
+
+    Teff = Tint
+    f = 1.0  # solar re-radiation factor
+    A = 0.0  # planetary albedo
+
+    # Compute equilibrium temperature and set up gamma's
+    T0 = Tirr
+    gamma1 = kv1/kth
+    gamma2 = kv2/kth
+
+    # Initialize arrays
+    logtau =np.arange(-10,20,.1)
+    tau =10**logtau
+
+    #computing temperature
+    T4ir = 0.75*(Teff**(4.))*(tau+(2.0/3.0))
+    f1 = 2.0/3.0 + 2.0/(3.0*gamma1)*(1.+(gamma1*tau/2.0-1.0)*np.exp(-gamma1*tau))+2.0*gamma1/3.0*(1.0-tau**2.0/2.0)*special.expn(2.0,gamma1*tau)
+    f2 = 2.0/3.0 + 2.0/(3.0*gamma2)*(1.+(gamma2*tau/2.0-1.0)*np.exp(-gamma2*tau))+2.0*gamma2/3.0*(1.0-tau**2.0/2.0)*special.expn(2.0,gamma2*tau)
+    T4v1=f*0.75*T0**4.0*(1.0-alpha)*f1
+    T4v2=f*0.75*T0**4.0*alpha*f2
+    T=(T4ir+T4v1+T4v2)**(0.25)
+    P=tau*g0/(kth*0.1)/1.E5
+
+    log_pressure_levels = np.log10(pressure_levels)
+    T = np.interp(log_pressure_levels, np.log10(P), T)
+
+    # Return TP profile
+    return T
 
 def guillot_TP(pressure_levels = None, T_int = None, T_eq = None, gamma = None, gravity = None, 
                kappa_IR = None, f_global = None, T_irr = None):

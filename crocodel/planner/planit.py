@@ -43,13 +43,13 @@ def create_sim_data_crires_transmission(sys_params = None,
                               model_spec = None, model_lam_nm = None, 
                                 texp = None,
                               etc_sig = None, etc_wav = None, 
-                              savedir = None, use_batman = False, scale_factor = 1.):
+                              savedir = None, use_batman = False, scale_factor = 1., Vsys = 0.):
     
 
     ###### Compute Kp
     Kp = compute_Kp_circular(a_AU = sys_params['star_planet']['semi_maj'], 
                              P_orb_days = sys_params['star_planet']['Porb'])
-    Vsys = 0.
+    # Vsys = 0.
     print('Kp: ', Kp)
     RpbyRs = (sys_params['star_planet']['Rp']*un.Rjup)/(sys_params['star_planet']['Rstar']*un.Rsun)
 
@@ -105,7 +105,7 @@ def create_sim_data_crires_transmission(sys_params = None,
         noise_mean = np.ones((len(time),))
         for it in range(len(time)):
             ### If N = sqrt(S), then SNR = S/N = S/sqrt(S) = sqrt(S); i.e. if S = (SNR)^2, then N = SNR
-            sig_1D_noiseless = np.sqrt(scale_factor) * etc_sig[iord,:] * ( 1. -  modulating_lc[it] * model_cube[iord,it,:] ) 
+            sig_1D_noiseless =  scale_factor * etc_sig[iord,:] * ( 1. -  modulating_lc[it] * model_cube[iord,it,:] ) 
             # sig_1D_noiseless = sig_1D_sl * (1 - flux_batman_2D[it,:])
             noise = np.random.normal(0., np.sqrt(sig_1D_noiseless) )
             noise_mean[it] = np.mean(np.sqrt(sig_1D_noiseless))
@@ -126,6 +126,96 @@ def create_sim_data_crires_transmission(sys_params = None,
     np.save(savedir + 'data/crires/n1/' + 'sim_spdatacube.npy', spdd)
     return Kp
 
+def create_sim_data_crires_emission(sys_params = None, 
+                              model_spec = None, model_lam_nm = None, 
+                                texp = None,
+                              etc_sig = None, etc_wav = None, 
+                              savedir = None, use_batman = False, scale_factor = 1., phase_range = [0.38,0.45]):
+    
+
+    ###### Compute Kp
+    Kp = compute_Kp_circular(a_AU = sys_params['star_planet']['semi_maj'], 
+                             P_orb_days = sys_params['star_planet']['Porb'])
+    Vsys = 0.
+    print('Kp: ', Kp)
+    RpbyRs = (sys_params['star_planet']['Rp']*un.Rjup)/(sys_params['star_planet']['Rstar']*un.Rsun)
+
+    ohead = 2.4
+    texp_tot = texp + ohead
+
+    obs_dur = sys_params['simulation']['obs_dur'] ### observation duration in hours 
+    phase_step = ( texp_tot / (3600*24.) )/sys_params['star_planet']['Porb']
+    phases = np.arange(phase_range[0], phase_range[1], phase_step)
+
+    #### Assume it to be centered around the mid-transit 
+    # time = np.arange(-0.5*obs_dur/24., 0.5*obs_dur/24., 
+    #                  texp_tot / (3600*24.) ) #### in days 
+    time = phases * sys_params['star_planet']['Porb']
+    # phases = time/(sys_params['star_planet']['Porb'])
+
+    transit_dur = sys_params['simulation']['T_dur']
+
+    ### Create a phase mask for only the in transit exposures 
+    eclipse_phase_mask = np.logical_and(time > 0.5-0.5*transit_dur/24., time < 0.5 + 0.5*transit_dur/24.)
+    # import pdb; pdb.set_trace()
+    #### Compute the batman transit light curve 
+    if use_batman:
+        print('RpbyRs', RpbyRs.si.value)
+        params = batman.TransitParams()       #object to store transit parameters
+        params.t0 = 0.                       #time of inferior conjunction
+        params.per = sys_params['star_planet']['Porb']                      #orbital period
+        params.rp = RpbyRs.si.value                    #planet radius (in units of stellar radii)
+        params.a = sys_params['simulation']['a_Rs']                       #semi-major axis (in units of stellar radii)
+        params.inc = sys_params['simulation']['inclination']                       #orbital inclination (in degrees)
+        params.ecc = 0.                       #eccentricity
+        params.w = 90.                        #longitude of periastron (in degrees)
+        params.limb_dark = "uniform"        #limb darkening model
+        params.u = [] 
+        m = batman.TransitModel(params, time)
+        modulating_lc = m.light_curve(params)
+    else:
+        modulating_lc = ~eclipse_phase_mask
+
+    ###### Create the simulation rep for the model 
+    obs_spl = splrep(model_lam_nm, model_spec)
+    sig_sim = np.zeros((etc_wav.shape[0], len(time), etc_wav.shape[1]))
+
+    #### Loop over all orders and create a Doppler shifted model cube on the data wavelength solution 
+    RV_all = np.zeros((len(time), ))
+    model_cube = np.zeros((etc_wav.shape[0], len(time), etc_wav.shape[1]))
+    for iord in range(etc_wav.shape[0]):
+        for iexp in range(len(phases)):
+            RV = Kp * np.sin( 2. * np.pi * phases[iexp] ) + Vsys
+            RV_all[iexp] = RV
+            data_wavsoln_shift = crocut.doppler_shift_wavsoln(wavsoln=etc_wav[iord,:], velocity=-1. * RV)
+            model_cube[iord,iexp,:] = splev(data_wavsoln_shift, obs_spl, ext = 3)
+
+    #### Evaluate the observed signal on the CRIRES+ wavelength range 
+    # import pdb; pdb.set_trace()
+    for iord in range(etc_wav.shape[0]):
+        noise_mean = np.ones((len(time),))
+        for it in range(len(time)):
+            ### If N = sqrt(S), then SNR = S/N = S/sqrt(S) = sqrt(S); i.e. if S = (SNR)^2, then N = SNR
+            sig_1D_noiseless = np.sqrt(scale_factor) * etc_sig[iord,:] * ( 1. +  modulating_lc[it] * model_cube[iord,it,:] ) 
+            # sig_1D_noiseless = sig_1D_sl * (1 - flux_batman_2D[it,:])
+            noise = np.random.normal(0., np.sqrt(sig_1D_noiseless) )
+            noise_mean[it] = np.mean(np.sqrt(sig_1D_noiseless))
+            sig_sim[iord,it,:] = sig_1D_noiseless + noise
+    # import pdb; pdb.set_trace()
+    ####### Save the simulated spectra as an spdatacube that can be used by hydra or crocodel for analysis 
+    # import pdb; pdb.set_trace()
+
+    # import pdb; pdb.set_trace()
+    spdd = {}
+    spdd['spdatacube'] = sig_sim
+    spdd['phases'] = phases
+    spdd['time'] = time
+    spdd['wavsoln'] = etc_wav
+    spdd['bary_RV'] = np.zeros(len(time))
+    spdd['airmass'] = None
+    spdd['eclipse_phase_mask'] = ~eclipse_phase_mask
+    np.save(savedir + 'data/crires/n1/' + 'sim_spdatacube.npy', spdd)
+    return Kp
 
 def get_simulated_2D_CCF_crires_stell(datacube = None, model_spec = None, data_wavsoln = None, 
                                 model_wavsoln = None, Kp_range = None, Vsys_range = None,
